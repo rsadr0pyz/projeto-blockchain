@@ -3,7 +3,8 @@ import { useEffect, useState } from 'react'
 
 import { useConnection, useWaitForTransactionReceipt, useWriteContract} from 'wagmi'
 
-// import { COFFEE_FACTORY_ADDRESS, coffeeFactoryAbi } from '../../../contracts/factory'
+import { coffeeRegistryAddress, coffeeRegistryAbi } from '../contracts/coffee'
+import { chainId } from '../contracts/coffee'
 
 export function CreateBatch() {
   const connection = useConnection()
@@ -11,42 +12,52 @@ export function CreateBatch() {
   const [quantitySack, setQuantitySack] = useState('')
   const [originLocation, setOriginLocation] = useState('')
   const [storageLocation, setStorageLocation] = useState('')
+  const [formError, setFormError] = useState('')
 
   const isConnected = connection.status === 'connected'
-
-
-  const writeContract = useWriteContract()
 
   const {
     data: hash,
     isPending,
     error: writeError,
-    reset,
+    mutate: writeContract,
   } = useWriteContract()
 
   const {
-    data: receipt,
     isLoading: isConfirming,
     isSuccess: isConfirmed,
     error: receiptError,
   } = useWaitForTransactionReceipt({ hash })
 
-  const isDisabled = connection.status !== 'connected' || isPending || isConfirming  
+  const isDisabled =
+    !isConnected ||
+    !coffeeRegistryAddress ||
+    connection.chainId !== chainId ||
+    isPending ||
+    isConfirming
 
   function handleCreateBatch(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
-    if (!isConnected) return
+    if (!isConnected || !coffeeRegistryAddress || connection.chainId !== chainId) return
+    const sacks = Number(quantitySack)
+    if (!Number.isSafeInteger(sacks) || sacks < 1 || sacks > 0xffffffff) {
+      setFormError('Informe uma quantidade entre 1 e 4294967295 sacas.')
+      return
+    }
 
-    // writeContract.mutate({
-    //   address: FACTORY_ADDRESS,
-    //   abi: COFFEE_CHAIN_ABI,
-    //   functionName: 'createBatch',
-    //   args: [
-    //     quantitySack,
-    //     originLocation.trim(),
-    //     storageLocation.trim(),
-    //   ],
-    // })
+    setFormError('')
+    writeContract({
+      address: coffeeRegistryAddress,
+      abi: coffeeRegistryAbi,
+      functionName: 'createBatch',
+      args: [
+        0,
+        sacks,
+        originLocation.trim(),
+        storageLocation.trim(),
+        '0x',
+      ],
+    })
   }
 
   useEffect(() => {
@@ -59,13 +70,14 @@ export function CreateBatch() {
 
   return (
     <section >
-      <h2>1. Criar Novo Lote</h2>
+      <h2>Criar Novo Lote</h2>
       <form onSubmit={handleCreateBatch} className="form-stack">
         <label>
           Quantidade (Sacas):
           <input
             type="number"
             min="1"
+            max="4294967295"
             step="1"
             required
             value={quantitySack}
@@ -93,7 +105,7 @@ export function CreateBatch() {
           />
         </label>
 
-        <button type="submit" disabled={!isConnected}>
+        <button type="submit" disabled={isDisabled}>
           {isPending ? 'Assinando na carteira...'
           : isConfirming ? 'Criando contrato do lote...'
           : 'Registrar Lote'}
@@ -106,9 +118,9 @@ export function CreateBatch() {
         </p>
       )}
 
-      {(writeError || receiptError) && (
+      {(formError || writeError || receiptError) && (
         <p className="error-text">
-          {(writeError || receiptError)?.message}
+          {formError || writeError?.message || receiptError?.message}
         </p>
       )}
     </section>
