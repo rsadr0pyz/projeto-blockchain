@@ -31,6 +31,8 @@ contract CoffeeRegistry is AccessControl, ICoffeeRegistry {
     StepType[] private _stepTypes;
     address[] private _batches;
     mapping(address => bool) public isBatch;
+    mapping(address => address[]) private _ownedBatches;
+    mapping(address => mapping(address => uint256)) private _ownedBatchPositions;
 
     event StepTypeAdded(uint32 indexed stepTypeId);
     event StepTypeActiveChanged(uint32 indexed stepTypeId, bool active);
@@ -73,16 +75,25 @@ contract CoffeeRegistry is AccessControl, ICoffeeRegistry {
 
     /// @notice Creates a new batch contract with its first step (e.g. a harvest).
     ///         The caller becomes its producer and owner.
-    function createBatch(uint32 stepTypeId, bytes calldata details) external returns (address batch) {
+    function createBatch(
+        uint32 stepTypeId,
+        uint32 sacks,
+        string calldata origin,
+        string calldata storageLocation,
+        bytes calldata details
+    ) external returns (address batch) {
         requireActiveStepType(stepTypeId);
 
         uint256 batchId = _batches.length;
+        CoffeeBatch.BatchMetadata memory metadata =
+            CoffeeBatch.BatchMetadata(sacks, origin, storageLocation);
         batch = Clones.clone(batchImplementation);
         _batches.push(batch);
         isBatch[batch] = true;
+        _addOwnedBatch(msg.sender, batch);
 
         emit BatchCreated(batchId, batch, msg.sender);
-        CoffeeBatch(batch).initialize(batchId, msg.sender, stepTypeId, details);
+        CoffeeBatch(batch).initialize(batchId, msg.sender, metadata, stepTypeId, details);
     }
 
     function batchCount() external view returns (uint256) {
@@ -102,12 +113,35 @@ contract CoffeeRegistry is AccessControl, ICoffeeRegistry {
         for (uint256 i; i < page.length; ++i) page[i] = _batches[offset + i];
     }
 
+    function getBatchesByOwner(address account) external view returns (address[] memory) {
+        return _ownedBatches[account];
+    }
+
     function onBatchOwnershipTransferred(address from, address to) external {
         if (!isBatch[msg.sender]) revert NotABatch(msg.sender);
+        _removeOwnedBatch(from, msg.sender);
+        _addOwnedBatch(to, msg.sender);
         emit BatchOwnershipTransferred(msg.sender, from, to);
     }
 
     // ─── Internals ───────────────────────────────────────────────────────
+
+    function _addOwnedBatch(address account, address batch) private {
+        _ownedBatches[account].push(batch);
+        _ownedBatchPositions[account][batch] = _ownedBatches[account].length;
+    }
+
+    function _removeOwnedBatch(address account, address batch) private {
+        uint256 position = _ownedBatchPositions[account][batch];
+        uint256 lastIndex = _ownedBatches[account].length - 1;
+        if (position - 1 != lastIndex) {
+            address lastBatch = _ownedBatches[account][lastIndex];
+            _ownedBatches[account][position - 1] = lastBatch;
+            _ownedBatchPositions[account][lastBatch] = position;
+        }
+        _ownedBatches[account].pop();
+        delete _ownedBatchPositions[account][batch];
+    }
 
     function _stepType(uint32 stepTypeId) private view returns (StepType storage) {
         if (stepTypeId >= _stepTypes.length) revert StepTypeNotFound(stepTypeId);

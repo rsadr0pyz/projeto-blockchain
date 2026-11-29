@@ -25,6 +25,12 @@ import "./ICoffeeRegistry.sol";
 ///         Step types and the encoding of `details` are defined off-chain by the
 ///         registry's admin; this contract only checks that the step type is active.
 contract CoffeeBatch is Initializable {
+    struct BatchMetadata {
+        uint32 sacks;
+        string origin;
+        string storageLocation;
+    }
+
     /// @notice A step as proposed. Fixed fields fit in one storage slot (4 + 20 + 8 bytes).
     struct Step {
         uint32 stepTypeId;
@@ -42,8 +48,12 @@ contract CoffeeBatch is Initializable {
 
     ICoffeeRegistry public registry;
     uint256 public batchId; // index in the registry
+    address public producer;
     address public owner; // who must confirm steps; transferable
     uint64 public createdAt;
+    uint32 public sacks;
+    string public origin;
+    string public storageLocation;
 
     ApprovedStep[] private _steps;
 
@@ -72,7 +82,13 @@ contract CoffeeBatch is Initializable {
 
     /// @dev Called once by the registry, in the same transaction that creates the clone.
     ///      The registry has already checked the step type.
-    function initialize(uint256 batchId_, address producer_, uint32 stepTypeId, bytes calldata details)
+    function initialize(
+        uint256 batchId_,
+        address producer_,
+        BatchMetadata calldata metadata,
+        uint32 stepTypeId,
+        bytes calldata details
+    )
         external
         initializer
     {
@@ -80,6 +96,9 @@ contract CoffeeBatch is Initializable {
         batchId = batchId_;
         producer = producer_;
         owner = producer_;
+        sacks = metadata.sacks;
+        origin = metadata.origin;
+        storageLocation = metadata.storageLocation;
         createdAt = uint64(block.timestamp);
         _apply(Step(stepTypeId, producer_, uint64(block.timestamp), details));
     }

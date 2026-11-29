@@ -18,7 +18,7 @@ describe("CoffeeRegistry + CoffeeBatch", function () {
     for (let i = 0; i < Object.keys(Step).length; i++) await registry.addStepType();
 
     // Batch #0, created (and owned) by the farmer.
-    await registry.connect(farmer).createBatch(Step.Harvest, raw("Lot A"));
+    await registry.connect(farmer).createBatch(Step.Harvest, 1, "Origin A", "Storage A", raw("Lot A"));
     const batch = await ethers.getContractAt("CoffeeBatch", await registry.batchAt(0));
 
     return { registry, batch, admin, farmer, processor, roaster, buyer, stranger };
@@ -48,7 +48,7 @@ describe("CoffeeRegistry + CoffeeBatch", function () {
     it("creates each batch as its own contract", async function () {
       const { registry, batch, farmer, processor } = await loadFixture(deployFixture);
 
-      const tx = registry.connect(processor).createBatch(Step.Harvest, raw("Lot B"));
+      const tx = registry.connect(processor).createBatch(Step.Harvest, 2, "Origin B", "Storage B", raw("Lot B"));
       await expect(tx).to.emit(registry, "BatchCreated").withArgs(1, anyValue, processor.address);
 
       const second = await ethers.getContractAt("CoffeeBatch", await registry.batchAt(1));
@@ -59,6 +59,8 @@ describe("CoffeeRegistry + CoffeeBatch", function () {
       expect(await registry.getBatches(0, 10)).to.deep.equal([batch.address, second.address]);
       expect(await registry.getBatches(1, 10)).to.deep.equal([second.address]);
       expect(await registry.getBatches(5, 10)).to.deep.equal([]);
+      expect(await registry.getBatchesByOwner(farmer.address)).to.deep.equal([batch.address]);
+      expect(await registry.getBatchesByOwner(processor.address)).to.deep.equal([second.address]);
       expect(await registry.isBatch(second.address)).to.equal(true);
 
       // Independent state.
@@ -68,13 +70,31 @@ describe("CoffeeRegistry + CoffeeBatch", function () {
       expect(await second.registry()).to.equal(registry.address);
     });
 
+    it("updates owner indexes when a batch is transferred out of a multi-batch account", async function () {
+      const { registry, batch, farmer, buyer } = await loadFixture(deployFixture);
+      await registry.connect(farmer).createBatch(Step.Harvest, 2, "Origin B", "Storage B", raw("Lot B"));
+      const secondBatch = await registry.batchAt(1);
+
+      await batch.connect(farmer).transferOwnership(buyer.address);
+      expect(await registry.getBatchesByOwner(farmer.address)).to.deep.equal([secondBatch]);
+      expect(await registry.getBatchesByOwner(buyer.address)).to.deep.equal([batch.address]);
+
+      await registry.connect(farmer).createBatch(Step.Harvest, 3, "Origin C", "Storage C", raw("Lot C"));
+      const thirdBatch = await registry.batchAt(2);
+      await (await ethers.getContractAt("CoffeeBatch", secondBatch))
+        .connect(farmer)
+        .transferOwnership(buyer.address);
+      expect(await registry.getBatchesByOwner(farmer.address)).to.deep.equal([thirdBatch]);
+      expect(await registry.getBatchesByOwner(buyer.address)).to.deep.equal([batch.address, secondBatch]);
+    });
+
     it("rejects batches with unknown or inactive step types", async function () {
       const { registry, farmer } = await loadFixture(deployFixture);
-      await expect(registry.connect(farmer).createBatch(99, "0x"))
+      await expect(registry.connect(farmer).createBatch(99, 1, "Origin", "Storage", "0x"))
         .to.be.revertedWithCustomError(registry, "StepTypeNotFound")
         .withArgs(99);
       await registry.setStepTypeActive(Step.Harvest, false);
-      await expect(registry.connect(farmer).createBatch(Step.Harvest, "0x")).to.be.revertedWithCustomError(
+      await expect(registry.connect(farmer).createBatch(Step.Harvest, 1, "Origin", "Storage", "0x")).to.be.revertedWithCustomError(
         registry,
         "StepTypeInactive"
       );
@@ -93,6 +113,9 @@ describe("CoffeeRegistry + CoffeeBatch", function () {
       const { batch, farmer } = await loadFixture(deployFixture);
       expect(await batch.producer()).to.equal(farmer.address);
       expect(await batch.owner()).to.equal(farmer.address);
+      expect(await batch.sacks()).to.equal(1);
+      expect(await batch.origin()).to.equal("Origin A");
+      expect(await batch.storageLocation()).to.equal("Storage A");
       const [first] = await batch.getSteps();
       expect(first.step.stepTypeId).to.equal(Step.Harvest);
       expect(first.step.actor).to.equal(farmer.address);
@@ -102,11 +125,13 @@ describe("CoffeeRegistry + CoffeeBatch", function () {
 
     it("cannot be initialized again, and the implementation cannot be initialized at all", async function () {
       const { registry, batch, stranger } = await loadFixture(deployFixture);
-      await expect(batch.connect(stranger).initialize(0, stranger.address, 0, "0x")).to.be.revertedWith(
+      await expect(batch.connect(stranger).initialize(0, stranger.address, [1, "Origin", "Storage"], 0, "0x")).to.be.revertedWith(
         /already initialized/
       );
       const impl = await ethers.getContractAt("CoffeeBatch", await registry.batchImplementation());
-      await expect(impl.initialize(0, stranger.address, 0, "0x")).to.be.revertedWith(/already initialized/);
+      await expect(
+        impl.initialize(0, stranger.address, [1, "Origin", "Storage"], 0, "0x")
+      ).to.be.revertedWith(/already initialized/);
     });
   });
 
@@ -237,6 +262,8 @@ describe("CoffeeRegistry + CoffeeBatch", function () {
 
       expect(await batch.owner()).to.equal(buyer.address);
       expect(await batch.producer()).to.equal(farmer.address);
+      expect(await registry.getBatchesByOwner(farmer.address)).to.deep.equal([]);
+      expect(await registry.getBatchesByOwner(buyer.address)).to.deep.equal([batch.address]);
       expect((await batch.getSteps())[1].approvedBy).to.equal(buyer.address);
     });
   });
