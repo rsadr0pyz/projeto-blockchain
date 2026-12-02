@@ -8,6 +8,24 @@ export const chainId = Number(import.meta.env.VITE_COFFEE_CHAIN_ID ?? 31337)
 
 export const coffeeRegistryAbi = [
   {
+    type: 'event',
+    name: 'BatchCreated',
+    inputs: [
+      { name: 'batchId', type: 'uint256', indexed: true },
+      { name: 'batch', type: 'address', indexed: true },
+      { name: 'producer', type: 'address', indexed: true },
+    ],
+  },
+  {
+    type: 'event',
+    name: 'BatchOwnershipTransferred',
+    inputs: [
+      { name: 'batch', type: 'address', indexed: true },
+      { name: 'from', type: 'address', indexed: true },
+      { name: 'to', type: 'address', indexed: true },
+    ],
+  },
+  {
     type: 'function',
     name: 'getBatchesByOwner',
     stateMutability: 'view',
@@ -30,6 +48,59 @@ export const coffeeRegistryAbi = [
 ] as const
 
 export const coffeeBatchAbi = [
+  {
+    type: 'event',
+    name: 'OwnershipTransferred',
+    inputs: [
+      { name: 'from', type: 'address', indexed: true },
+      { name: 'to', type: 'address', indexed: true },
+    ],
+  },
+  {
+    type: 'event',
+    name: 'StepProposed',
+    inputs: [
+      { name: 'pendingId', type: 'uint256', indexed: true },
+      { name: 'proposer', type: 'address', indexed: true },
+      { name: 'stepTypeId', type: 'uint32', indexed: true },
+      { name: 'details', type: 'bytes', indexed: false },
+    ],
+  },
+  {
+    type: 'event',
+    name: 'StepConfirmed',
+    inputs: [
+      { name: 'pendingId', type: 'uint256', indexed: true },
+      { name: 'owner', type: 'address', indexed: true },
+    ],
+  },
+  {
+    type: 'event',
+    name: 'StepRejected',
+    inputs: [
+      { name: 'pendingId', type: 'uint256', indexed: true },
+      { name: 'owner', type: 'address', indexed: true },
+      { name: 'reason', type: 'bytes', indexed: false },
+    ],
+  },
+  {
+    type: 'event',
+    name: 'StepCancelled',
+    inputs: [
+      { name: 'pendingId', type: 'uint256', indexed: true },
+      { name: 'proposer', type: 'address', indexed: true },
+    ],
+  },
+  {
+    type: 'event',
+    name: 'StepRecorded',
+    inputs: [
+      { name: 'stepTypeId', type: 'uint32', indexed: true },
+      { name: 'actor', type: 'address', indexed: true },
+      { name: 'approvedBy', type: 'address', indexed: true },
+      { name: 'details', type: 'bytes', indexed: false },
+    ],
+  },
   {
     type: 'function',
     name: 'batchId',

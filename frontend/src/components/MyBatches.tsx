@@ -1,20 +1,19 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { isAddress, toHex, type Address } from 'viem'
 import {
   useConnection,
   useReadContract,
   useWaitForTransactionReceipt,
   useWriteContract,
+  useWatchContractEvent,
 } from 'wagmi'
 
 import { coffeeBatchAbi, coffeeRegistryAbi } from '../contracts/coffee'
 
 function BatchCard({
   batchAddress,
-  onTransactionConfirmed,
 }: {
   batchAddress: Address
-  onTransactionConfirmed: () => void
 }) {
   const connection = useConnection()
   const account = connection.addresses?.[0]
@@ -26,10 +25,9 @@ function BatchCard({
   const { data: hash, isPending, error: writeError } = writer
   const {
     isLoading: isConfirming,
-    isSuccess: isConfirmed,
     error: receiptError,
   } = useWaitForTransactionReceipt({ hash })
-  const { data: batchId, refetch: refetchBatchId } = useReadContract({
+  const { data: batchId } = useReadContract({
     address: batchAddress,
     abi: coffeeBatchAbi,
     functionName: 'batchId',
@@ -50,15 +48,21 @@ function BatchCard({
     functionName: 'getPendingSteps',
   })
 
-  useEffect(() => {
-    if (isConfirmed) {
-      void refetchBatchId()
-      void refetchOwner()
-      void refetchSteps()
-      void refetchPending()
-      onTransactionConfirmed()
-    }
-  }, [isConfirmed, onTransactionConfirmed, refetchBatchId, refetchOwner, refetchPending, refetchSteps])
+  useWatchContractEvent({
+    address: batchAddress,
+    abi: coffeeBatchAbi,
+    onLogs(logs) {
+      const eventNames = new Set(logs.map(({ eventName }) => eventName))
+
+      if (eventNames.has('OwnershipTransferred')) void refetchOwner()
+      if (eventNames.has('StepProposed') || eventNames.has('StepRejected') || eventNames.has('StepCancelled') || eventNames.has('StepConfirmed')) {
+        void refetchPending()
+      }
+      if (eventNames.has('StepConfirmed') || eventNames.has('StepRecorded')) {
+        void refetchSteps()
+      }
+    },
+  })
 
   const isOwner = Boolean(owner && account && owner.toLowerCase() === account.toLowerCase())
   const transactionPending = isPending || isConfirming
@@ -239,6 +243,14 @@ function OwnedBatches({ account, registryAddress }: { account: Address; registry
     void refetch()
   }, [refetch])
 
+  useWatchContractEvent({
+    address: registryAddress,
+    abi: coffeeRegistryAbi,
+    onLogs(logs) {
+      if (logs.length > 0) refreshBatches()
+    },
+  })
+
   if (isLoading) return <p className="status-text">Buscando lotes da carteira...</p>
   if (error) return <p className="error-text">Não foi possível buscar os lotes: {error.message}</p>
 
@@ -252,7 +264,6 @@ function OwnedBatches({ account, registryAddress }: { account: Address; registry
             <BatchCard
               key={batchAddress}
               batchAddress={batchAddress}
-              onTransactionConfirmed={refreshBatches}
             />
           ))}
         </div>
