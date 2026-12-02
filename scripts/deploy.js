@@ -25,18 +25,7 @@ async function main() {
   console.log("CoffeeRegistry deployed to:", registry.address);
   console.log("CoffeeBatch implementation:", await registry.batchImplementation());
 
-  // Local development only: register a few step type ids so the flow can be
-  // tried right away. Their meaning (e.g. 0 = Harvest, 1 = Sorting...) is
-  // defined off-chain by the standards body; on a real network it registers them.
-  const LOCAL_STEP_TYPES = 7;
   const { chainId } = await ethers.provider.getNetwork();
-  if (chainId === 31337) {
-    for (let i = 0; i < LOCAL_STEP_TYPES; i++) {
-      await (await registry.addStepType()).wait();
-    }
-    console.log(`Registered step type ids 0..${LOCAL_STEP_TYPES - 1} (local chain).`);
-  }
-
   saveFrontendEnvironment(registry.address, chainId);
 }
 
