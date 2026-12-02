@@ -26,7 +26,7 @@ function OpenBatchForm() {
 
   return (
     <section>
-      <h2>Abrir um lote</h2>
+      <h2>Visualizar um Lote</h2>
       <form className="form-stack" onSubmit={openBatch}>
         <label>
           Endereço do contrato:

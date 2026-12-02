@@ -51,7 +51,6 @@ export function CreateBatch() {
       abi: coffeeRegistryAbi,
       functionName: 'createBatch',
       args: [
-        0,
         sacks,
         originLocation.trim(),
         storageLocation.trim(),
@@ -96,7 +95,7 @@ export function CreateBatch() {
         </label>
 
         <label>
-          Local de Armazenamento:
+          Local inicial de armazenamento:
           <input
             type="text"
             required

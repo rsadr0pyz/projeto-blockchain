@@ -8,7 +8,13 @@ import {
   useWatchContractEvent,
 } from 'wagmi'
 
-import { coffeeBatchAbi, coffeeRegistryAbi, type CoffeeChainId } from '../contracts/coffee'
+import {
+  coffeeBatchAbi,
+  coffeeRegistryAbi,
+  coffeeStageLabels,
+  transportStepTypeId,
+  type CoffeeChainId,
+} from '../contracts/coffee'
 
 export function BatchCard({
   batchAddress,
@@ -21,8 +27,9 @@ export function BatchCard({
 }) {
   const connection = useConnection()
   const account = connection.addresses?.[0]
-  const [stepTypeId, setStepTypeId] = useState('')
   const [details, setDetails] = useState('')
+  const [transportDestination, setTransportDestination] = useState('')
+  const [transportDetails, setTransportDetails] = useState('')
   const [newOwner, setNewOwner] = useState('')
   const [formError, setFormError] = useState('')
   const writer = useWriteContract()
@@ -67,6 +74,18 @@ export function BatchCard({
     functionName: 'storageLocation',
     chainId,
   })
+  const { data: currentLocation, refetch: refetchCurrentLocation } = useReadContract({
+    address: batchAddress,
+    abi: coffeeBatchAbi,
+    functionName: 'currentLocation',
+    chainId,
+  })
+  const { data: currentStage, refetch: refetchCurrentStage } = useReadContract({
+    address: batchAddress,
+    abi: coffeeBatchAbi,
+    functionName: 'currentStage',
+    chainId,
+  })
   const { data: owner, refetch: refetchOwner } = useReadContract({
     address: batchAddress,
     abi: coffeeBatchAbi,
@@ -100,12 +119,22 @@ export function BatchCard({
       if (eventNames.has('StepConfirmed') || eventNames.has('StepRecorded')) {
         void refetchSteps()
       }
+      if (eventNames.has('StepRecorded')) {
+        void refetchCurrentStage()
+        void refetchCurrentLocation()
+      }
     },
   })
 
   const isOwner = Boolean(owner && account && owner.toLowerCase() === account.toLowerCase())
   const canInteract = Boolean(account && connection.chainId === chainId)
   const transactionPending = isPending || isConfirming
+  const currentStageId = currentStage === undefined ? undefined : Number(currentStage)
+  const nextStageId = currentStageId === undefined ? undefined : currentStageId + 1
+  const currentStageLabel = currentStageId === undefined
+    ? 'Carregando...'
+    : coffeeStageLabels[currentStageId] ?? 'Etapa inválida'
+  const nextStageLabel = nextStageId === undefined ? undefined : coffeeStageLabels[nextStageId]
   const HistoryContainer = sharedView ? 'section' : 'details'
 
   function submitStep(event: React.FormEvent<HTMLFormElement>) {
@@ -115,9 +144,8 @@ export function BatchCard({
       return
     }
 
-    const parsedStepTypeId = Number(stepTypeId)
-    if (!Number.isInteger(parsedStepTypeId) || parsedStepTypeId < 0 || parsedStepTypeId > 0xffffffff) {
-      setFormError('Informe um identificador de etapa entre 0 e 4294967295.')
+    if (nextStageId === undefined || nextStageLabel === undefined) {
+      setFormError('O lote já está no último estágio.')
       return
     }
 
@@ -126,7 +154,29 @@ export function BatchCard({
       address: batchAddress,
       abi: coffeeBatchAbi,
       functionName: 'submitStep',
-      args: [parsedStepTypeId, toHex(details)],
+      args: [nextStageId, toHex(details)],
+    })
+  }
+
+  function submitTransport(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!account || connection.chainId !== chainId) {
+      setFormError('Conecte uma carteira à rede correta para sugerir um transporte.')
+      return
+    }
+
+    const destination = transportDestination.trim()
+    if (!destination) {
+      setFormError('Informe o destino do transporte.')
+      return
+    }
+
+    setFormError('')
+    writer.mutate({
+      address: batchAddress,
+      abi: coffeeBatchAbi,
+      functionName: 'submitTransport',
+      args: [destination, toHex(transportDetails)],
     })
   }
 
@@ -156,12 +206,14 @@ export function BatchCard({
       <h3>Lote #{batchId?.toString() ?? '...'}</h3>
       <p>Contrato: <code>{batchAddress}</code></p>
       <p>Titular: <code>{owner ?? 'Carregando...'}</code></p>
+      <p>Estágio atual: {currentStageLabel}</p>
       {sharedView && (
         <>
           <p>Produtor: <code>{producer ?? 'Carregando...'}</code></p>
           <p>Sacas: {sacks?.toString() ?? 'Carregando...'}</p>
           <p>Origem: {origin ?? 'Carregando...'}</p>
-          <p>Local de armazenamento: {storageLocation ?? 'Carregando...'}</p>
+          <p>Local inicial: {storageLocation ?? 'Carregando...'}</p>
+          <p>Local atual: {currentLocation ?? 'Carregando...'}</p>
           <p>
             Criado em:{' '}
             {createdAt === undefined
@@ -187,7 +239,10 @@ export function BatchCard({
           <ol>
             {steps.map(({ step, approvedBy, confirmedAt }, index) => (
               <li key={`${index}-${step.proposedAt}`}>
-                Etapa {step.stepTypeId} — ator <code>{step.actor}</code>;
+                {Number(step.stepTypeId) === transportStepTypeId
+                  ? `Transporte: ${step.sourceLocation} → ${step.destination}`
+                  : `Estágio: ${coffeeStageLabels[Number(step.stepTypeId)] ?? `ID ${step.stepTypeId}`}`}
+                {' '}— ator <code>{step.actor}</code>;
                 aprovada por <code>{approvedBy}</code>;
                 registrada em {new Date(Number(confirmedAt) * 1000).toLocaleString()}.
                 <br />
@@ -203,9 +258,14 @@ export function BatchCard({
             {pending[0].map((id, index) => {
               const proposal = pending[1][index]
               const isProposer = Boolean(account && proposal.actor.toLowerCase() === account.toLowerCase())
+              const isTransport = Number(proposal.stepTypeId) === transportStepTypeId
               return (
                 <li key={id.toString()}>
-                  Proposta #{id.toString()}, etapa {proposal.stepTypeId}, por <code>{proposal.actor}</code>.
+                  Proposta #{id.toString()},{' '}
+                  {isTransport
+                    ? `transporte: ${proposal.sourceLocation} → ${proposal.destination}`
+                    : `estágio ${coffeeStageLabels[Number(proposal.stepTypeId)] ?? `ID ${proposal.stepTypeId}`}`},
+                  {' '}por <code>{proposal.actor}</code>.
                   {' '}Dados: <code>{proposal.details}</code>
                   {!sharedView && isOwner && canInteract && (
                     <>
@@ -235,7 +295,7 @@ export function BatchCard({
                       </button>
                     </>
                   )}
-                  {!sharedView && isProposer && canInteract && (
+                  {isProposer && canInteract && (
                     <button
                       type="button"
                       disabled={transactionPending}
@@ -246,7 +306,7 @@ export function BatchCard({
                         args: [id],
                       })}
                     >
-                      Cancelar minha proposta
+                      Cancelar proposta
                     </button>
                   )}
                 </li>
@@ -255,23 +315,12 @@ export function BatchCard({
           </ul>
         ) : <p>Nenhuma proposta pendente.</p>}
 
-        {canInteract && (
+        {canInteract && nextStageLabel !== undefined && (
           <form className="form-stack" onSubmit={submitStep}>
-            <h4>{isOwner ? 'Registrar uma etapa' : 'Sugerir uma etapa'}</h4>
+            <h4>{isOwner ? 'Registrar próxima etapa' : 'Sugerir próxima etapa'}</h4>
+            <p>Próximo estágio: {nextStageLabel}</p>
             <label>
-              Identificador da etapa:
-              <input
-                type="number"
-                min="0"
-                max="4294967295"
-                step="1"
-                required
-                value={stepTypeId}
-                onChange={(event) => setStepTypeId(event.target.value)}
-              />
-            </label>
-            <label>
-              Detalhes (texto):
+              Detalhes:
               <input
                 type="text"
                 value={details}
@@ -281,12 +330,39 @@ export function BatchCard({
             <button type="submit" disabled={transactionPending}>Enviar etapa</button>
           </form>
         )}
+        {canInteract && nextStageLabel === undefined && currentStageId !== undefined && (
+          <p className="muted">O lote já está no estágio final.</p>
+        )}
 
         {sharedView && !account && (
           <p className="muted">Conecte sua carteira para sugerir uma etapa.</p>
         )}
         {sharedView && account && connection.chainId !== chainId && (
           <p className="error-text">Conecte a carteira à rede {chainId} para sugerir uma etapa.</p>
+        )}
+
+        {canInteract && (
+          <form className="form-stack" onSubmit={submitTransport}>
+            <h4>{isOwner ? 'Registrar transporte' : 'Sugerir transporte'}</h4>
+            <label>
+              Destino:
+              <input
+                type="text"
+                required
+                value={transportDestination}
+                onChange={(event) => setTransportDestination(event.target.value)}
+              />
+            </label>
+            <label>
+              Detalhes:
+              <input
+                type="text"
+                value={transportDetails}
+                onChange={(event) => setTransportDetails(event.target.value)}
+              />
+            </label>
+            <button type="submit" disabled={transactionPending}>Enviar transporte</button>
+          </form>
         )}
 
         {isOwner && canInteract && (

@@ -15,6 +15,17 @@ if (resolvedChainId === undefined) {
 
 export const chainId = resolvedChainId
 export type CoffeeChainId = typeof chainId
+export const coffeeStageLabels = [
+  'Cereja',
+  'Tratado',
+  'Seco',
+  'Seco tratado',
+  'Torrado',
+  'Em pó',
+  'Empacotado',
+  'Avaliado',
+] as const
+export const transportStepTypeId = 8
 
 export const coffeeRegistryAbi = [
   {
@@ -54,7 +65,6 @@ export const coffeeRegistryAbi = [
     name: 'createBatch',
     stateMutability: 'nonpayable',
     inputs: [
-      { name: 'stepTypeId', type: 'uint32' },
       { name: 'sacks', type: 'uint32' },
       { name: 'origin', type: 'string' },
       { name: 'storageLocation', type: 'string' },
@@ -80,6 +90,8 @@ export const coffeeBatchAbi = [
       { name: 'pendingId', type: 'uint256', indexed: true },
       { name: 'proposer', type: 'address', indexed: true },
       { name: 'stepTypeId', type: 'uint32', indexed: true },
+      { name: 'sourceLocation', type: 'string', indexed: false },
+      { name: 'destination', type: 'string', indexed: false },
       { name: 'details', type: 'bytes', indexed: false },
     ],
   },
@@ -115,8 +127,34 @@ export const coffeeBatchAbi = [
       { name: 'stepTypeId', type: 'uint32', indexed: true },
       { name: 'actor', type: 'address', indexed: true },
       { name: 'approvedBy', type: 'address', indexed: true },
+      { name: 'sourceLocation', type: 'string', indexed: false },
+      { name: 'destination', type: 'string', indexed: false },
       { name: 'details', type: 'bytes', indexed: false },
     ],
+  },
+  {
+    type: 'function',
+    name: 'currentStage',
+    stateMutability: 'view',
+    inputs: [],
+    outputs: [{ name: '', type: 'uint8' }],
+  },
+  {
+    type: 'function',
+    name: 'currentLocation',
+    stateMutability: 'view',
+    inputs: [],
+    outputs: [{ name: '', type: 'string' }],
+  },
+  {
+    type: 'function',
+    name: 'submitTransport',
+    stateMutability: 'nonpayable',
+    inputs: [
+      { name: 'destination', type: 'string' },
+      { name: 'details', type: 'bytes' },
+    ],
+    outputs: [{ name: 'pendingId', type: 'uint256' }],
   },
   {
     type: 'function',
@@ -183,6 +221,8 @@ export const coffeeBatchAbi = [
             { name: 'stepTypeId', type: 'uint32' },
             { name: 'actor', type: 'address' },
             { name: 'proposedAt', type: 'uint64' },
+            { name: 'sourceLocation', type: 'string' },
+            { name: 'destination', type: 'string' },
             { name: 'details', type: 'bytes' },
           ],
         },
@@ -205,6 +245,8 @@ export const coffeeBatchAbi = [
           { name: 'stepTypeId', type: 'uint32' },
           { name: 'actor', type: 'address' },
           { name: 'proposedAt', type: 'uint64' },
+          { name: 'sourceLocation', type: 'string' },
+          { name: 'destination', type: 'string' },
           { name: 'details', type: 'bytes' },
         ],
       },
