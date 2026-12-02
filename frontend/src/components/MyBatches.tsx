@@ -8,12 +8,16 @@ import {
   useWatchContractEvent,
 } from 'wagmi'
 
-import { coffeeBatchAbi, coffeeRegistryAbi } from '../contracts/coffee'
+import { coffeeBatchAbi, coffeeRegistryAbi, type CoffeeChainId } from '../contracts/coffee'
 
-function BatchCard({
+export function BatchCard({
   batchAddress,
+  chainId,
+  sharedView = false,
 }: {
   batchAddress: Address
+  chainId: CoffeeChainId
+  sharedView?: boolean
 }) {
   const connection = useConnection()
   const account = connection.addresses?.[0]
@@ -31,26 +35,61 @@ function BatchCard({
     address: batchAddress,
     abi: coffeeBatchAbi,
     functionName: 'batchId',
+    chainId,
+  })
+  const { data: producer } = useReadContract({
+    address: batchAddress,
+    abi: coffeeBatchAbi,
+    functionName: 'producer',
+    chainId,
+  })
+  const { data: createdAt } = useReadContract({
+    address: batchAddress,
+    abi: coffeeBatchAbi,
+    functionName: 'createdAt',
+    chainId,
+  })
+  const { data: sacks } = useReadContract({
+    address: batchAddress,
+    abi: coffeeBatchAbi,
+    functionName: 'sacks',
+    chainId,
+  })
+  const { data: origin } = useReadContract({
+    address: batchAddress,
+    abi: coffeeBatchAbi,
+    functionName: 'origin',
+    chainId,
+  })
+  const { data: storageLocation } = useReadContract({
+    address: batchAddress,
+    abi: coffeeBatchAbi,
+    functionName: 'storageLocation',
+    chainId,
   })
   const { data: owner, refetch: refetchOwner } = useReadContract({
     address: batchAddress,
     abi: coffeeBatchAbi,
     functionName: 'owner',
+    chainId,
   })
   const { data: steps, refetch: refetchSteps } = useReadContract({
     address: batchAddress,
     abi: coffeeBatchAbi,
     functionName: 'getSteps',
+    chainId,
   })
   const { data: pending, refetch: refetchPending } = useReadContract({
     address: batchAddress,
     abi: coffeeBatchAbi,
     functionName: 'getPendingSteps',
+    chainId,
   })
 
   useWatchContractEvent({
     address: batchAddress,
     abi: coffeeBatchAbi,
+    chainId,
     onLogs(logs) {
       const eventNames = new Set(logs.map(({ eventName }) => eventName))
 
@@ -65,10 +104,17 @@ function BatchCard({
   })
 
   const isOwner = Boolean(owner && account && owner.toLowerCase() === account.toLowerCase())
+  const canInteract = Boolean(account && connection.chainId === chainId)
   const transactionPending = isPending || isConfirming
+  const HistoryContainer = sharedView ? 'section' : 'details'
 
   function submitStep(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (!account || connection.chainId !== chainId) {
+      setFormError('Conecte uma carteira à rede correta para sugerir uma etapa.')
+      return
+    }
+
     const parsedStepTypeId = Number(stepTypeId)
     if (!Number.isInteger(parsedStepTypeId) || parsedStepTypeId < 0 || parsedStepTypeId > 0xffffffff) {
       setFormError('Informe um identificador de etapa entre 0 e 4294967295.')
@@ -86,6 +132,11 @@ function BatchCard({
 
   function transferOwnership(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (!account || connection.chainId !== chainId) {
+      setFormError('Conecte uma carteira à rede correta para transferir a titularidade.')
+      return
+    }
+
     if (!isAddress(newOwner)) {
       setFormError('Informe um endereço Ethereum válido.')
       return
@@ -105,9 +156,32 @@ function BatchCard({
       <h3>Lote #{batchId?.toString() ?? '...'}</h3>
       <p>Contrato: <code>{batchAddress}</code></p>
       <p>Titular: <code>{owner ?? 'Carregando...'}</code></p>
+      {sharedView && (
+        <>
+          <p>Produtor: <code>{producer ?? 'Carregando...'}</code></p>
+          <p>Sacas: {sacks?.toString() ?? 'Carregando...'}</p>
+          <p>Origem: {origin ?? 'Carregando...'}</p>
+          <p>Local de armazenamento: {storageLocation ?? 'Carregando...'}</p>
+          <p>
+            Criado em:{' '}
+            {createdAt === undefined
+              ? 'Carregando...'
+              : new Date(Number(createdAt) * 1000).toLocaleString()}
+          </p>
+        </>
+      )}
+      {!sharedView && (
+        <p>
+          <a href={`?batch=${batchAddress}`} target="_blank" rel="noreferrer">
+            Abrir visualização detalhada
+          </a>
+        </p>
+      )}
 
-      <details>
-        <summary>Histórico ({steps?.length ?? 0} etapas) e ações</summary>
+      <HistoryContainer>
+        {!sharedView && (
+          <summary>Histórico ({steps?.length ?? 0} etapas) e ações</summary>
+        )}
         <h4>Etapas registradas</h4>
         {steps?.length ? (
           <ol>
@@ -133,7 +207,7 @@ function BatchCard({
                 <li key={id.toString()}>
                   Proposta #{id.toString()}, etapa {proposal.stepTypeId}, por <code>{proposal.actor}</code>.
                   {' '}Dados: <code>{proposal.details}</code>
-                  {isOwner && (
+                  {!sharedView && isOwner && canInteract && (
                     <>
                       <button
                         type="button"
@@ -161,7 +235,7 @@ function BatchCard({
                       </button>
                     </>
                   )}
-                  {isProposer && (
+                  {!sharedView && isProposer && canInteract && (
                     <button
                       type="button"
                       disabled={transactionPending}
@@ -181,32 +255,41 @@ function BatchCard({
           </ul>
         ) : <p>Nenhuma proposta pendente.</p>}
 
-        <form className="form-stack" onSubmit={submitStep}>
-          <h4>Registrar uma etapa</h4>
-          <label>
-            Identificador da etapa:
-            <input
-              type="number"
-              min="0"
-              max="4294967295"
-              step="1"
-              required
-              value={stepTypeId}
-              onChange={(event) => setStepTypeId(event.target.value)}
-            />
-          </label>
-          <label>
-            Detalhes (texto):
-            <input
-              type="text"
-              value={details}
-              onChange={(event) => setDetails(event.target.value)}
-            />
-          </label>
-          <button type="submit" disabled={transactionPending}>Enviar etapa</button>
-        </form>
+        {canInteract && (
+          <form className="form-stack" onSubmit={submitStep}>
+            <h4>{isOwner ? 'Registrar uma etapa' : 'Sugerir uma etapa'}</h4>
+            <label>
+              Identificador da etapa:
+              <input
+                type="number"
+                min="0"
+                max="4294967295"
+                step="1"
+                required
+                value={stepTypeId}
+                onChange={(event) => setStepTypeId(event.target.value)}
+              />
+            </label>
+            <label>
+              Detalhes (texto):
+              <input
+                type="text"
+                value={details}
+                onChange={(event) => setDetails(event.target.value)}
+              />
+            </label>
+            <button type="submit" disabled={transactionPending}>Enviar etapa</button>
+          </form>
+        )}
 
-        {isOwner && (
+        {sharedView && !account && (
+          <p className="muted">Conecte sua carteira para sugerir uma etapa.</p>
+        )}
+        {sharedView && account && connection.chainId !== chainId && (
+          <p className="error-text">Conecte a carteira à rede {chainId} para sugerir uma etapa.</p>
+        )}
+
+        {isOwner && canInteract && (
           <form className="form-stack" onSubmit={transferOwnership}>
             <h4>Transferir titularidade</h4>
             <label>
@@ -221,7 +304,7 @@ function BatchCard({
             <button type="submit" disabled={transactionPending}>Transferir lote</button>
           </form>
         )}
-      </details>
+      </HistoryContainer>
 
       {hash && <p className="status-text">Transação: <code>{hash}</code></p>}
       {(formError || writeError || receiptError) && (
@@ -232,12 +315,17 @@ function BatchCard({
   )
 }
 
-function OwnedBatches({ account, registryAddress }: { account: Address; registryAddress: Address }) {
+function OwnedBatches({ account, registryAddress, chainId }: {
+  account: Address
+  registryAddress: Address
+  chainId: CoffeeChainId
+}) {
   const { data: batches, isLoading, error, refetch } = useReadContract({
     address: registryAddress,
     abi: coffeeRegistryAbi,
     functionName: 'getBatchesByOwner',
     args: [account],
+    chainId,
   })
   const refreshBatches = useCallback(() => {
     void refetch()
@@ -246,6 +334,7 @@ function OwnedBatches({ account, registryAddress }: { account: Address; registry
   useWatchContractEvent({
     address: registryAddress,
     abi: coffeeRegistryAbi,
+    chainId,
     onLogs(logs) {
       if (logs.length > 0) refreshBatches()
     },
@@ -264,6 +353,7 @@ function OwnedBatches({ account, registryAddress }: { account: Address; registry
             <BatchCard
               key={batchAddress}
               batchAddress={batchAddress}
+              chainId={chainId}
             />
           ))}
         </div>
@@ -272,10 +362,16 @@ function OwnedBatches({ account, registryAddress }: { account: Address; registry
   )
 }
 
-export function MyBatches({ registryAddress }: { registryAddress: Address }) {
+export function MyBatches({
+  registryAddress,
+  chainId,
+}: {
+  registryAddress: Address
+  chainId: CoffeeChainId
+}) {
   const connection = useConnection()
   const account = connection.addresses?.[0]
 
   if (!account) return <p className="muted">Conecte uma carteira para ver seus lotes.</p>
-  return <OwnedBatches account={account} registryAddress={registryAddress} />
+  return <OwnedBatches account={account} registryAddress={registryAddress} chainId={chainId} />
 }

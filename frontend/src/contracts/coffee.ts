@@ -1,10 +1,20 @@
 import { isAddress } from 'viem'
+import { hardhat, mainnet, sepolia } from 'wagmi/chains'
 
 const configuredAddress = import.meta.env.VITE_COFFEE_REGISTRY_ADDRESS
 
 export const coffeeRegistryAddress =
   configuredAddress && isAddress(configuredAddress) ? configuredAddress : undefined
-export const chainId = Number(import.meta.env.VITE_COFFEE_CHAIN_ID ?? 31337)
+const supportedChainIds = [hardhat.id, mainnet.id, sepolia.id] as const
+const configuredChainId = Number(import.meta.env.VITE_COFFEE_CHAIN_ID ?? hardhat.id)
+const resolvedChainId = supportedChainIds.find((supportedId) => supportedId === configuredChainId)
+
+if (resolvedChainId === undefined) {
+  throw new Error(`VITE_COFFEE_CHAIN_ID must be one of: ${supportedChainIds.join(', ')}`)
+}
+
+export const chainId = resolvedChainId
+export type CoffeeChainId = typeof chainId
 
 export const coffeeRegistryAbi = [
   {
@@ -31,6 +41,13 @@ export const coffeeRegistryAbi = [
     stateMutability: 'view',
     inputs: [{ name: 'account', type: 'address' }],
     outputs: [{ name: '', type: 'address[]' }],
+  },
+  {
+    type: 'function',
+    name: 'isBatch',
+    stateMutability: 'view',
+    inputs: [{ name: 'batch', type: 'address' }],
+    outputs: [{ name: '', type: 'bool' }],
   },
   {
     type: 'function',
@@ -107,6 +124,41 @@ export const coffeeBatchAbi = [
     stateMutability: 'view',
     inputs: [],
     outputs: [{ name: '', type: 'uint256' }],
+  },
+  {
+    type: 'function',
+    name: 'producer',
+    stateMutability: 'view',
+    inputs: [],
+    outputs: [{ name: '', type: 'address' }],
+  },
+  {
+    type: 'function',
+    name: 'createdAt',
+    stateMutability: 'view',
+    inputs: [],
+    outputs: [{ name: '', type: 'uint64' }],
+  },
+  {
+    type: 'function',
+    name: 'sacks',
+    stateMutability: 'view',
+    inputs: [],
+    outputs: [{ name: '', type: 'uint32' }],
+  },
+  {
+    type: 'function',
+    name: 'origin',
+    stateMutability: 'view',
+    inputs: [],
+    outputs: [{ name: '', type: 'string' }],
+  },
+  {
+    type: 'function',
+    name: 'storageLocation',
+    stateMutability: 'view',
+    inputs: [],
+    outputs: [{ name: '', type: 'string' }],
   },
   {
     type: 'function',
