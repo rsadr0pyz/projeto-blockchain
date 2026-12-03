@@ -5,16 +5,16 @@ import "@openzeppelin/contracts/proxy/Clones.sol";
 
 import "./CoffeeBatch.sol";
 import "./ICoffeeRegistry.sol";
+import "./StepTypes.sol";
 
 /// @title CoffeeRegistry
-/// @notice Creates one CoffeeBatch contract per batch.
+/// 
 ///
-///         Batches are EIP-1167 minimal proxy clones of a single CoffeeBatch
-///         implementation: each new batch is its own contract (own address and
-///         storage), but costs a fraction of a full deployment.
-///
+///         Contrato de gerenciamento
+///         Cria os lotes usando o padrao contract factory
+///         
 contract CoffeeRegistry is ICoffeeRegistry {
-    /// @notice The code every batch clone runs.
+
     address public immutable batchImplementation;
 
     address[] private _batches;
@@ -23,7 +23,6 @@ contract CoffeeRegistry is ICoffeeRegistry {
     mapping(address => mapping(address => uint256)) private _ownedBatchPositions;
 
     event BatchCreated(uint256 indexed batchId, address indexed batch, address indexed producer);
-    /// @notice Mirrors every batch's ownership changes, so "batches owned by X" can be found here.
     event BatchOwnershipTransferred(address indexed batch, address indexed from, address indexed to);
 
     error NotABatch(address caller);
@@ -32,26 +31,17 @@ contract CoffeeRegistry is ICoffeeRegistry {
         batchImplementation = address(new CoffeeBatch());
     }
 
-    // ─── Batches ─────────────────────────────────────────────────────────
+    // ============  Lotes  ============
 
-    /// @notice Creates a new batch contract in the initial Cereja stage.
-    ///         The caller becomes its producer and owner.
-    function createBatch(
-        uint32 sacks,
-        string calldata origin,
-        string calldata storageLocation,
-        bytes calldata details
-    ) external returns (address batch) {
-        uint256 batchId = _batches.length;
-        CoffeeBatch.BatchMetadata memory metadata =
-            CoffeeBatch.BatchMetadata(sacks, origin, storageLocation);
-        batch = Clones.clone(batchImplementation);
-        _batches.push(batch);
-        isBatch[batch] = true;
-        _addOwnedBatch(msg.sender, batch);
+    //Cria um novo lote. Inclui a etapa de colheita por padrao.
+    function createBatch(uint32 sacks, bytes calldata harvestData) external returns (address) {
+        return _newBatch(msg.sender, msg.sender, sacks, address(0), HARVEST, harvestData);
+    }
 
-        emit BatchCreated(batchId, batch, msg.sender);
-        CoffeeBatch(batch).initialize(batchId, msg.sender, metadata, details);
+    // Divide um lote em dois contratos.
+    function createSplitBatch(address producer, address owner, uint32 sacks) external returns (address) {
+        if (!isBatch[msg.sender]) revert NotABatch(msg.sender);
+        return _newBatch(producer, owner, sacks, msg.sender, SPLIT_FROM, abi.encodePacked(msg.sender, sacks));
     }
 
     function batchCount() external view returns (uint256) {
@@ -62,7 +52,7 @@ contract CoffeeRegistry is ICoffeeRegistry {
         return _batches[batchId];
     }
 
-    /// @notice Batch addresses in [offset, offset + limit), for paging through many batches.
+    // Recebe os lotes no intervalo [offset, offset + limit)
     function getBatches(uint256 offset, uint256 limit) external view returns (address[] memory page) {
         uint256 end = offset + limit;
         if (end > _batches.length) end = _batches.length;
@@ -75,6 +65,7 @@ contract CoffeeRegistry is ICoffeeRegistry {
         return _ownedBatches[account];
     }
 
+    // funcao chamada pelo contrato do lote
     function onBatchOwnershipTransferred(address from, address to) external {
         if (!isBatch[msg.sender]) revert NotABatch(msg.sender);
         _removeOwnedBatch(from, msg.sender);
@@ -82,7 +73,27 @@ contract CoffeeRegistry is ICoffeeRegistry {
         emit BatchOwnershipTransferred(msg.sender, from, to);
     }
 
-    // ─── Internals ───────────────────────────────────────────────────────
+
+
+    // INTERNO
+
+    function _newBatch(
+        address producer,
+        address owner,
+        uint32 sacks,
+        address parent,
+        uint8 firstStepType,
+        bytes memory firstStepData
+    ) private returns (address batch) {
+        uint256 batchId = _batches.length;
+        batch = Clones.clone(batchImplementation);
+        _batches.push(batch);
+        isBatch[batch] = true;
+        _addOwnedBatch(owner, batch);
+
+        emit BatchCreated(batchId, batch, producer);
+        CoffeeBatch(batch).initialize(batchId, producer, owner, sacks, parent, firstStepType, firstStepData);
+    }
 
     function _addOwnedBatch(address account, address batch) private {
         _ownedBatches[account].push(batch);

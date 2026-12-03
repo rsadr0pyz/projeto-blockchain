@@ -21,12 +21,13 @@ async function main() {
 
   const Registry = await ethers.getContractFactory("CoffeeRegistry");
   const registry = await Registry.deploy();
-  await registry.deployed();
-  console.log("CoffeeRegistry deployed to:", registry.address);
+  await registry.waitForDeployment();
+  const registryAddress = await registry.getAddress();
+  console.log("CoffeeRegistry deployed to:", registryAddress);
   console.log("CoffeeBatch implementation:", await registry.batchImplementation());
 
   const { chainId } = await ethers.provider.getNetwork();
-  saveFrontendEnvironment(registry.address, chainId);
+  saveFrontendEnvironment(registryAddress, chainId);
 }
 
 function saveFrontendEnvironment(registryAddress, chainId) {
